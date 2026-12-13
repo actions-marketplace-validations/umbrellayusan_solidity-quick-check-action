@@ -1,0 +1,54 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: node --test test.mjs
+      - uses: ./
+        id: safe
+        with:
+          paths: fixtures/safe
+          fail-on-high: 'true'
+      - uses: ./
+        id: vulnerable
+        with:
+          paths: fixtures/vulnerable
+      - name: Verify real Action outputs and reports
+        shell: bash
+        env:
+          SAFE_FILES: ${{ steps.safe.outputs.files-scanned }}
+          SAFE_HIGH: ${{ steps.safe.outputs.high }}
+          SAFE_MEDIUM: ${{ steps.safe.outputs.medium }}
+          SAFE_LOW: ${{ steps.safe.outputs.low }}
+          SAFE_SARIF: ${{ steps.safe.outputs.sarif-file }}
+          VULN_FILES: ${{ steps.vulnerable.outputs.files-scanned }}
+          VULN_HIGH: ${{ steps.vulnerable.outputs.high }}
+          VULN_MEDIUM: ${{ steps.vulnerable.outputs.medium }}
+          VULN_LOW: ${{ steps.vulnerable.outputs.low }}
+          VULN_SARIF: ${{ steps.vulnerable.outputs.sarif-file }}
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict');
+          const fs = require('node:fs');
+          for (const [prefix, counts] of [['SAFE', [1, 0, 0, 0]], ['VULN', [1, 5, 3, 1]]]) {
+            const outputs = ['FILES', 'HIGH', 'MEDIUM', 'LOW'].map(name => process.env[prefix + '_' + name]);
+            assert.deepEqual(outputs, counts.map(String));
+            const sarif = JSON.parse(fs.readFileSync(process.env[prefix + '_SARIF'], 'utf8'));
+            assert.equal(sarif.version, '2.1.0');
+            assert.equal(sarif.runs[0].results.length, counts.slice(1).reduce((sum, value) => sum + value, 0));
+          }
+          NODE

@@ -1,69 +1,122 @@
 'use strict';
 
-// Ported from site/chain-assets/crypto-winter/solidity-quick-check.js.
-const RULES = [   {
-    id: 'SWC-107', sev: 'high', re: /\.call\s*(\{[^}]*\})?\s*\(/,
-    title: 'Potential Reentrancy / Low-Level External Call (.call)',
-    fix: 'Enforce Checks-Effects-Interactions (update state before external calls), apply ReentrancyGuard, and explicitly require(ok).',
+const RULES = [
+  {
+    id: 'SWC-107', severity: 'high', score: '8.0',
+    pattern: /\.\s*call\b(?:\s*\{[^{}]*\})?\s*\(/g,
+    title: 'Low-level call may expose a reentrancy risk',
+    fix: 'Update state before the external call, consider a reentrancy guard, and check the success flag.',
   },
   {
-    id: 'SWC-115', sev: 'high', re: /\btx\.origin\b/,
-    title: 'Authorization via tx.origin (Phishing Exploit Vector)',
-    fix: 'Replace tx.origin with msg.sender immediately to prevent phishing relay takeovers.',
+    id: 'SWC-115', severity: 'high', score: '8.0',
+    pattern: /\btx\s*\.\s*origin\b/g,
+    title: 'Use of tx.origin',
+    fix: 'Use msg.sender or an audited trusted-forwarder scheme for authorization.',
   },
   {
-    id: 'SWC-112', sev: 'high', re: /\.delegatecall\s*\(/,
-    title: 'Dangerous delegatecall to Target Address',
-    fix: 'Restrict delegatecall strictly to audited immutable implementations behind multisig + Timelock and verify storage slot alignment.',
+    id: 'SWC-112', severity: 'high', score: '8.0',
+    pattern: /\.\s*delegatecall\s*\(/g,
+    title: 'Delegatecall executes code in the caller’s storage context',
+    fix: 'Restrict the target to a trusted implementation and verify storage layout compatibility.',
   },
   {
-    id: 'SWC-106', sev: 'high', re: /\bselfdestruct\s*\(/,
-    title: 'Unprotected or Deprecated selfdestruct Detected',
-    fix: 'Remove selfdestruct; post-EIP-6780 semantics changed and privileged destruction creates severe rug/DoS risk.',
+    id: 'SWC-106', severity: 'high', score: '8.0',
+    pattern: /\bselfdestruct\s*\(/g,
+    title: 'Deprecated selfdestruct instruction',
+    fix: 'Replace selfdestruct with an explicit lifecycle or withdrawal mechanism and review chain-specific semantics.',
   },
   {
-    id: 'CW-MINT', sev: 'high', re: /function\s+(?:mint|setOwner|upgradeTo|initialize)\s*\([^)]*\)\s*(?:public|external)(?![^{]*\b(?:onlyOwner|onlyRole|initializer|onlyAdmin|require\s*\())/,
-    title: 'Privileged Function Appears to Lack Access Control (mint / initialize / upgradeTo)',
-    fix: 'Guard mint, upgrade, and initializer entry points with onlyOwner / onlyRole / initializer and lock implementation constructors.',
+    id: 'CW-MINT', severity: 'high', score: '8.0',
+    pattern: /\bfunction\s+(?:mint|setOwner|upgradeTo|upgradeToAndCall|initialize)\s*(?=\()/g,
+    title: 'Sensitive entry point has no recognized authorization guard',
+    fix: 'Guard the entry point with appropriate authorization. Protect one-time setup with an initializer and lock implementation contracts.',
   },
   {
-    id: 'SWC-101', sev: 'med', re: /pragma\s+solidity\s+[\^~>=<]*\s*0\.[4-7]\./,
-    title: 'Solidity < 0.8.0 Lacks Built-in Overflow Protection',
-    fix: 'Upgrade compiler pragma to Solidity >= 0.8.20 or enforce SafeMath on every arithmetic operation.',
+    id: 'SWC-101', severity: 'medium', score: '5.0',
+    pattern: /\bpragma\s+solidity\s*(?:[~^<>=]+\s*)?0\.[0-7]\./g,
+    title: 'Pragma allows a compiler without built-in overflow checks',
+    fix: 'Set the minimum compiler version to Solidity 0.8 or higher and review arithmetic.',
   },
   {
-    id: 'SWC-120', sev: 'med', re: /\bblock\.(?:timestamp|prevrandao|difficulty|number)\b.*(?:%|keccak256)|(?:keccak256|abi\.encodePacked)\([^)]*block\.(?:timestamp|prevrandao|number)/,
-    title: 'Weak On-Chain Randomness via Block Attributes',
-    fix: 'Do not derive lottery or mint outcomes from block properties; integrate Chainlink VRF or commit-reveal.',
+    id: 'SWC-120', severity: 'medium', score: '5.0',
+    pattern: /\bblock\s*\.\s*(?:timestamp|prevrandao|difficulty|number)\s*%|\bkeccak256\s*\([ \t\r\n]{0,128}(?:abi\s*\.\s*encode(?:Packed)?\s*\()?(?:[^();{}]{0,512})\bblock\s*\.\s*(?:timestamp|prevrandao|difficulty|number)\b/g,
+    title: 'Possible randomness from block attributes',
+    fix: 'Use a verifiable randomness source or a reviewed commit-reveal scheme for unpredictable outcomes.',
   },
   {
-    id: 'CW-ORACLE', sev: 'med', re: /\b(?:getReserves|slot0)\s*\(\s*\)/,
-    title: 'Spot AMM Reserve Price Dependency (Flash-Loan Manipulation Risk)',
-    fix: 'Avoid spot AMM reserves as collateral prices; use Chainlink feeds with staleness checks or robust TWAP.',
+    id: 'CW-ORACLE', severity: 'medium', score: '5.0',
+    pattern: /\.\s*(?:getReserves|slot0)\s*\(\s*\)/g,
+    title: 'Spot AMM state may be unsafe as a price source',
+    fix: 'For price-sensitive decisions, use a validated price feed or a suitable time-weighted average.',
   },
   {
-    id: 'CW-UNCHECKED', sev: 'med', re: /(?:^|[{};])\s*(?:[\w$.\[\]]+)\.(?:call|send)\s*(?:\{[^}]*\})?\s*\([^;]*\)\s*;/,
-    title: 'Potentially Unchecked Return Value on .call / .send',
-    fix: 'Capture (bool ok, ) and enforce require(ok); wrap ERC-20 transfers with SafeERC20.',
+    id: 'CW-UNCHECKED', severity: 'medium', score: '5.0',
+    pattern: /\.\s*(?:call|send)\b(?:\s*\{[^{}]*\})?\s*(?=\()/g,
+    title: 'Discarded low-level call success flag',
+    fix: 'Capture the success flag and handle failure explicitly.',
   },
   {
-    id: 'CW-DIV', sev: 'info', re: /\/[^/\n*]+\*/,
-    title: 'Division Before Multiplication (Precision Truncation)',
-    fix: 'Perform multiplication before division in integer math to avoid truncation losses in fee/share calculations.',
+    id: 'CW-DIV', severity: 'low', score: '2.0',
+    pattern: /\/\s*(?:[a-zA-Z_$][\w$]*|\d[\d_]*)\s*\*/g,
+    title: 'Integer division before multiplication may lose precision',
+    fix: 'Multiply before dividing when safe, or use an audited full-precision mulDiv implementation.',
   },
 ];
 
-// Keep line breaks and blank out comments and string literals.
+function closeParen(source, start) {
+  let depth = 1;
+  for (let offset = start + 1; offset < source.length; offset++) {
+    const character = source[offset];
+    if (character === '(') depth++;
+    if (character === ')' && --depth === 0) return offset;
+    if (character === ';' || character === '{' || character === '}') break;
+  }
+  return -1;
+}
+
+function hasUnguardedEntryPoint(source, open) {
+  const close = closeParen(source, open);
+  if (close === -1) return false;
+  const header = /^[^;{}]*\{/.exec(source.slice(close + 1))?.[0];
+  if (!header || !/\b(?:public|external)\b/.test(header)) return false;
+  if (/\b(?:onlyOwner|onlyRole|onlyAdmin|initializer|reinitializer)\b/.test(header)) return false;
+  const body = source.slice(close + 1 + header.length).trimStart();
+  return !/^(?:_checkOwner\s*\(\s*\)\s*;|_checkRole\s*\(|require\s*\(\s*(?:msg\s*\.\s*sender\s*==|[\w.]+\s*==\s*msg\s*\.\s*sender\b))/.test(body);
+}
+
+function discardsReturn(source, start, open) {
+  const close = closeParen(source, open);
+  if (close === -1 || !/^\s*;/.test(source.slice(close + 1))) return false;
+  const boundary = Math.max(source.lastIndexOf(';', start), source.lastIndexOf('{', start), source.lastIndexOf('}', start));
+  return /^\s*[\w$]+(?:\s*\.\s*[\w$]+|\s*\[[^\];]*\])*\s*$/.test(source.slice(boundary + 1, start));
+}
+
 function scanSource(source) {
-  const cleaned = source.replace(/\/\/[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'/g,
+  // Mask comments and literals without changing offsets or line breaks.
+  const cleaned = source.replace(/\/\/[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\\r\n])*"|'(?:\\[\s\S]|[^'\\\r\n])*'/g,
     (match) => match.replace(/[^\r\n]/g, ' '));
   const findings = [];
-  cleaned.split(/\r?\n/).forEach((line, index) => {
-    for (const rule of RULES) {
-      if (rule.re.test(line)) findings.push({ id: rule.id, sev: rule.sev, line: index + 1 });
+  for (const rule of RULES) {
+    for (const match of cleaned.matchAll(rule.pattern)) {
+      const end = match.index + match[0].length;
+      if (rule.id === 'CW-MINT' && !hasUnguardedEntryPoint(cleaned, end)) continue;
+      if (rule.id === 'CW-UNCHECKED' && !discardsReturn(cleaned, match.index, end)) continue;
+      findings.push({ id: rule.id, severity: rule.severity, title: rule.title, fix: rule.fix, offset: match.index });
     }
+  }
+
+  let line = 1;
+  let lineStart = 0;
+  let offset = 0;
+  return findings.sort((a, b) => a.offset - b.offset).map(({ offset: start, ...finding }) => {
+    for (; offset < start; offset++) {
+      if (source[offset] === '\n' || (source[offset] === '\r' && source[offset + 1] !== '\n')) {
+        line++;
+        lineStart = offset + 1;
+      }
+    }
+    return { ...finding, line, column: start - lineStart + 1 };
   });
-  return findings;
 }
 
 module.exports = { RULES, scanSource };

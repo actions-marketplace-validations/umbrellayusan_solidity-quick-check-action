@@ -1,16 +1,33 @@
-name: Crypto Winter Solidity Quick Check
-description: Scan Solidity source locally for ten risk patterns and summarize the results.
-author: Crypto Winter
+name: Crypto winter Solidity Check
+description: Scan changed Solidity files or selected paths and report findings with remediation and SARIF.
+author: Crypto winter
 branding:
   icon: shield
   color: blue
 inputs:
   paths:
-    description: Comma- or newline-separated workspace-relative Solidity files or directories.
-    default: '.'
+    description: Comma- or newline-separated workspace-relative Solidity files or directories. Empty selects PR changes or the workspace on other events.
+    default: ''
   fail-on-high:
-    description: Fail the step if High findings are present.
+    description: Fail after reporting if any High findings are present.
     default: 'false'
+  comment-on-pr:
+    description: Create or update a summary comment on same-repository pull requests.
+    default: 'false'
+  github-token:
+    description: GitHub Actions token used only for optional PR comments.
+    default: ${{ github.token }}
+outputs:
+  files-scanned:
+    description: Number of Solidity files scanned.
+  high:
+    description: Number of High findings.
+  medium:
+    description: Number of Medium findings.
+  low:
+    description: Number of Low findings.
+  sarif-file:
+    description: Absolute path to the generated SARIF 2.1.0 report.
 runs:
   using: node24
   main: index.js
